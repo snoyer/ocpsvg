@@ -3,25 +3,26 @@ from itertools import chain
 from math import radians
 from typing import Iterable, Iterator, Optional, Union, cast
 
-from OCP.Bnd import Bnd_Box
-from OCP.BRep import BRep_Tool
-from OCP.BRepAdaptor import BRepAdaptor_Curve
-from OCP.BRepBndLib import BRepBndLib
-from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace
-from OCP.BRepFeat import BRepFeat
-from OCP.BRepGProp import BRepGProp_Face
-from OCP.BRepLib import BRepLib_FindSurface
-from OCP.BRepTools import BRepTools, BRepTools_WireExplorer
-from OCP.Convert import Convert_ParameterisationType
-from OCP.GC import (
+import nanocct.TopoDS as TopoDS
+from nanocct.Bnd import Bnd_Box
+from nanocct.BRep import BRep_Tool
+from nanocct.BRepAdaptor import BRepAdaptor_Curve
+from nanocct.BRepBndLib import BRepBndLib
+from nanocct.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace
+from nanocct.BRepFeat import BRepFeat
+from nanocct.BRepGProp import BRepGProp_Face
+from nanocct.BRepLib import BRepLib_FindSurface
+from nanocct.BRepTools import BRepTools, BRepTools_WireExplorer
+from nanocct.Convert import Convert_ParameterisationType
+from nanocct.GC import (
     GC_MakeArcOfCircle,
     GC_MakeArcOfEllipse,
     GC_MakeCircle,
     GC_MakeEllipse,
     GC_MakeSegment,
 )
-from OCP.GCPnts import GCPnts_QuasiUniformDeflection
-from OCP.Geom import (
+from nanocct.GCPnts import GCPnts_QuasiUniformDeflection
+from nanocct.Geom import (
     Geom_BezierCurve,
     Geom_BSplineCurve,
     Geom_Circle,
@@ -29,15 +30,14 @@ from OCP.Geom import (
     Geom_Ellipse,
     Geom_TrimmedCurve,
 )
-from OCP.GeomAbs import GeomAbs_CurveType, GeomAbs_Shape
-from OCP.GeomAdaptor import GeomAdaptor_Curve
-from OCP.GeomConvert import (
+from nanocct.GeomAbs import GeomAbs_CurveType, GeomAbs_Shape
+from nanocct.GeomAdaptor import GeomAdaptor_Curve
+from nanocct.GeomConvert import (
     GeomConvert,
     GeomConvert_ApproxCurve,
     GeomConvert_BSplineCurveToBezierCurve,
 )
-from OCP.collections import Array1_gp_Pnt
-from OCP.gp import (
+from nanocct.gp import (
     gp_Ax1,
     gp_Ax2,
     gp_Circ,
@@ -47,13 +47,13 @@ from OCP.gp import (
     gp_Trsf,
     gp_Vec,
 )
-from OCP.ShapeExtend import ShapeExtend_WireData
-from OCP.ShapeFix import ShapeFix_Face
-from OCP.Standard import Standard_Failure
-from OCP.StdFail import StdFail_NotDone
-from OCP.TopAbs import TopAbs_Orientation
-from OCP.TopoDS import (
-    TopoDS,
+from nanocct.NCollection import NCollection_Array1
+from nanocct.ShapeExtend import ShapeExtend_WireData
+from nanocct.ShapeFix import ShapeFix_Face
+from nanocct.Standard import Standard_Failure
+from nanocct.StdFail import StdFail_NotDone
+from nanocct.TopAbs import TopAbs_Orientation
+from nanocct.TopoDS import (
     TopoDS_Builder,
     TopoDS_Compound,
     TopoDS_Edge,
@@ -321,7 +321,7 @@ def bezier_curve(*controls: gp_Pnt) -> Geom_BezierCurve:
             f"bezier curve must have between 2 and {BEZIER_MAX_DEGREE} control points"
         )
 
-    poles = Array1_gp_Pnt(1, n)
+    poles = NCollection_Array1[gp_Pnt](1, n)
     for i, control in enumerate(controls, 1):
         poles.SetValue(i, control)
 
@@ -392,7 +392,9 @@ def ellipse_curve(
 
 
 def curve_to_bspline(curve: Geom_Curve) -> Geom_BSplineCurve:
-    return GeomConvert.CurveToBSplineCurve_s(curve, Convert_ParameterisationType.Convert_RationalC1)  # type: ignore
+    return GeomConvert.CurveToBSplineCurve_s(
+        curve, Convert_ParameterisationType.Convert_RationalC1
+    )  # type: ignore
 
 
 def curve_to_beziers(

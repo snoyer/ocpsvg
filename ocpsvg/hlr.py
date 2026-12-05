@@ -17,12 +17,17 @@ from typing import (
 )
 from xml.etree import ElementTree as ET
 
-from OCP.Bnd import Bnd_Box
-from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
-from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
-from OCP.HLRAlgo import HLRAlgo_Projector
-from OCP.HLRBRep import HLRBRep_Algo, HLRBRep_HLRToShape, HLRBRep_TypeOfResultingEdge
-from OCP.TopoDS import TopoDS, TopoDS_Edge, TopoDS_Shape
+import nanocct.TopoDS as TopoDS
+from nanocct.Bnd import Bnd_Box
+from nanocct.BRepBuilderAPI import BRepBuilderAPI_Transform
+from nanocct.gp import gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
+from nanocct.HLRAlgo import HLRAlgo_Projector
+from nanocct.HLRBRep import (
+    HLRBRep_Algo,
+    HLRBRep_HLRToShape,
+    HLRBRep_TypeOfResultingEdge,
+)
+from nanocct.TopoDS import TopoDS_Edge, TopoDS_Shape
 
 from .ocp import bounding_box, topoDS_iterator
 from .svg import edge_to_svg_path, float_formatter, format_svg_path
@@ -184,7 +189,7 @@ class HiddenLineRender(Iterable[HlrEdge]):
         fmt = float_formatter(decimals)
 
         svg = ET.Element("svg", xmlns="http://www.w3.org/2000/svg")
-        svg.attrib["viewBox"] = f"{fmt(x0)} {fmt(y0)} {fmt(x1-x0)} {fmt(y1-y0)}"
+        svg.attrib["viewBox"] = f"{fmt(x0)} {fmt(y0)} {fmt(x1 - x0)} {fmt(y1 - y0)}"
         if width:
             svg.attrib["width"] = f"{width}"
         if height:
@@ -203,10 +208,10 @@ class HiddenLineRender(Iterable[HlrEdge]):
                 svg,
                 "rect",
                 id="background",
-                x=f"{ (x0+x1)/2 - W/2 - pad }",
-                y=f"{ (y0+y1)/2 - H/2 - pad }",
-                width=f"{ W + 2*pad  }",
-                height=f"{ H + 2*pad  }",
+                x=f"{(x0 + x1) / 2 - W / 2 - pad}",
+                y=f"{(y0 + y1) / 2 - H / 2 - pad}",
+                width=f"{W + 2 * pad}",
+                height=f"{H + 2 * pad}",
             )
 
         # can't scale/mirror `BRep_CurveOnSurface` edges :( so we do that in the SVG
@@ -270,7 +275,7 @@ def basic_style(
         },
         ".hidden": {
             "stroke": hexcolor(hidden_color),
-            "stroke-dasharray": f"{1.5*linewidth} {2.5*linewidth}",
+            "stroke-dasharray": f"{1.5 * linewidth} {2.5 * linewidth}",
         },
     }
 
@@ -359,5 +364,5 @@ def css_style_to_lines(style: CssStyle):
     for selector, props in style.items():
         yield selector + " {"
         for prop, value in props.items():
-            yield f"{prop}: { value };"
+            yield f"{prop}: {value};"
         yield "}"
