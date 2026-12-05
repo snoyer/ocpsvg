@@ -19,15 +19,16 @@ from typing import (
     overload,
 )
 
+import nanocct.TopoDS as TopoDS
 import svgelements
-from OCP.BRepAdaptor import BRepAdaptor_Curve
-from OCP.BRepBuilderAPI import BRepBuilderAPI_GTransform, BRepBuilderAPI_Transform
-from OCP.Geom import Geom_BezierCurve
-from OCP.GeomAbs import GeomAbs_CurveType
-from OCP.GeomAdaptor import GeomAdaptor_Curve
-from OCP.gp import gp_Ax1, gp_Dir, gp_GTrsf, gp_Pnt, gp_Trsf, gp_Vec
-from OCP.StdFail import StdFail_NotDone
-from OCP.TopoDS import TopoDS, TopoDS_Edge, TopoDS_Face, TopoDS_Shape, TopoDS_Wire
+from nanocct.BRepAdaptor import BRepAdaptor_Curve
+from nanocct.BRepBuilderAPI import BRepBuilderAPI_GTransform, BRepBuilderAPI_Transform
+from nanocct.Geom import Geom_BezierCurve
+from nanocct.GeomAbs import GeomAbs_CurveType
+from nanocct.GeomAdaptor import GeomAdaptor_Curve
+from nanocct.gp import gp_Ax1, gp_Dir, gp_GTrsf, gp_Pnt, gp_Trsf, gp_Vec
+from nanocct.StdFail import StdFail_NotDone
+from nanocct.TopoDS import TopoDS_Edge, TopoDS_Face, TopoDS_Shape, TopoDS_Wire
 
 from .ocp import (
     CurveOrAdaptor,
@@ -283,7 +284,7 @@ class ColorAndLabel:
 
     @staticmethod
     def _color(
-        color: Union[svgelements.Color, None]
+        color: Union[svgelements.Color, None],
     ) -> Union[tuple[float, float, float, float], None]:
         if color and color.value:  # type: ignore
             try:
@@ -422,7 +423,7 @@ def continuous_edges_from_svg_path(
             svgelements.QuadraticBezier,
             svgelements.CubicBezier,
             svgelements.Arc,
-        ]
+        ],
     ):
         if isinstance(segment, svgelements.Move):
             pass
@@ -430,13 +431,13 @@ def continuous_edges_from_svg_path(
             if segment.start != segment.end:
                 return segment_curve(p(segment.start), p(segment.end))
         elif isinstance(segment, svgelements.QuadraticBezier):
-            return bezier_curve(p(segment.start), p(segment.control), p(segment.end))
+            return bezier_curve(p(segment.start), p(segment.control), p(segment.end))  # type: ignore
         elif isinstance(segment, svgelements.CubicBezier):
             return bezier_curve(
                 p(segment.start),
-                p(segment.control1),
+                p(segment.control1),  # type: ignore
                 p(segment.control2),
-                p(segment.end),
+                p(segment.end),  # type: ignore
             )
         elif isinstance(segment, svgelements.Arc):
             start_angle = segment.theta
@@ -447,7 +448,7 @@ def continuous_edges_from_svg_path(
                 start_angle=min(start_angle, end_angle),
                 end_angle=max(end_angle, start_angle),
                 clockwise=end_angle > start_angle,
-                center=p(segment.center),
+                center=p(segment.center),  # type: ignore
                 rotation=degrees(segment.get_rotation()),
             )
         elif isinstance(segment, svgelements.Close):
@@ -508,7 +509,7 @@ def face_to_svg_path(
         ):
             yield cmd
         if cmd and cmd != ("Z",):
-            yield "Z",
+            yield ("Z",)
 
 
 def wire_to_svg_path(
@@ -774,7 +775,7 @@ def polyline_to_svg_path(
             yield "L", point.X(), point.Y()
 
         if closed:
-            yield "Z",
+            yield ("Z",)
 
 
 ####
