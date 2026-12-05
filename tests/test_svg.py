@@ -7,14 +7,15 @@ from math import pi
 from tempfile import NamedTemporaryFile
 from typing import Any, Counter, Sequence, Union
 
+import nanocct.TopoDS as TopoDS
 import pytest
 import svgelements
-from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
-from OCP.GC import GC_MakeArcOfCircle
-from OCP.Geom import Geom_Circle, Geom_Curve, Geom_Ellipse, Geom_TrimmedCurve
-from OCP.GeomAbs import GeomAbs_CurveType
-from OCP.gp import gp_Ax2, gp_Circ, gp_Pnt, gp_Trsf, gp_Vec
-from OCP.TopoDS import TopoDS, TopoDS_Edge, TopoDS_Face, TopoDS_Shape, TopoDS_Wire
+from nanocct.BRepBuilderAPI import BRepBuilderAPI_Transform
+from nanocct.GC import GC_MakeArcOfCircle
+from nanocct.Geom import Geom_Circle, Geom_Curve, Geom_Ellipse, Geom_TrimmedCurve
+from nanocct.GeomAbs import GeomAbs_CurveType
+from nanocct.gp import gp_Ax2, gp_Circ, gp_Pnt, gp_Trsf, gp_Vec
+from nanocct.TopoDS import TopoDS_Edge, TopoDS_Face, TopoDS_Shape, TopoDS_Wire
 from pytest import approx, raises
 
 from ocpsvg import (
@@ -1099,7 +1100,7 @@ def rounded_rect_cases():
         yield rect, angle
 
 
-@pytest.mark.parametrize("rounded_rect, angle", rounded_rect_cases())
+@pytest.mark.parametrize("rounded_rect, angle", tuple(rounded_rect_cases()))
 def test_rounded_rect(rounded_rect: RoundedRect, angle: float):
     svg_src = f"""
     <svg xmlns="http://www.w3.org/2000/svg">

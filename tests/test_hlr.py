@@ -4,9 +4,9 @@ from math import radians
 from typing import Optional
 
 import pytest
-from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
-from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
-from OCP.TopoDS import TopoDS_Shape
+from nanocct.BRepPrimAPI import BRepPrimAPI_MakeCylinder
+from nanocct.gp import gp_Ax2, gp_Dir, gp_Pnt
+from nanocct.TopoDS import TopoDS_Shape
 
 from ocpsvg.hlr import HiddenLineRenderer, Padding, basic_style, write_svg
 from ocpsvg.ocp import edge_from_curve, segment_curve
@@ -144,9 +144,11 @@ def test_size_and_padding(
     render = HiddenLineRenderer.Orthographic(gp_Dir(-1, 0, 0))(shapes)
     width, height, padding = params
     svg = render.to_svg(width=width, height=height, padding=padding)
-    viewbox = svg.getroot().attrib["viewBox"]
-    width = svg.getroot().attrib.get("width")
-    height = svg.getroot().attrib.get("height")
+    root = svg.getroot()
+    assert root is not None
+    viewbox = root.attrib["viewBox"]
+    width = root.attrib.get("width")
+    height = root.attrib.get("height")
     assert (viewbox, width, height) == expected
 
 
