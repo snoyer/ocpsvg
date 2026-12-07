@@ -2,7 +2,7 @@ import logging
 import pathlib
 import warnings
 from itertools import chain
-from math import degrees, pi
+from math import degrees, hypot, isclose, pi
 from typing import (
     Any,
     Callable,
@@ -324,38 +324,9 @@ def faces_from_svg_path(path: SvgPathLike) -> Iterator[TopoDS_Face]:
 
 
 def wires_from_svg_element(element: ShapeElement) -> Iterator[TopoDS_Wire]:
-    def check_unskewed_transform() -> Union[tuple[float, float, float], None]:
-        o = svgelements.Point(0, 0) * element.transform
-        x = svgelements.Point(1, 0) * element.transform
-        y = svgelements.Point(0, 1) * element.transform
-        is_skewed = abs(o.angle_to(y) - o.angle_to(x)) != pi / 2  # type: ignore
-        if not is_skewed:
-            return o.distance_to(x), o.distance_to(y), o.angle_to(x)  # type: ignore
-        else:
-            return None
-
-    def transform_if_needed(wire: TopoDS_Wire):
-        if element.transform.is_identity():
-            return wire
-        elif check_unskewed_transform():
-            trsf = gp_Trsf()
-            trsf.SetValues(
-                *(element.transform.a, element.transform.c, 0.0, element.transform.e),  # type: ignore
-                *(element.transform.b, element.transform.d, 0.0, element.transform.f),  # type: ignore
-                *(0.0, 0.0, 1.0, 0.0),  # type: ignore
-            )
-            return TopoDS.Wire(BRepBuilderAPI_Transform(wire, trsf).Shape())
-        else:
-            gtrsf = gp_GTrsf()
-            gtrsf.SetValue(1, 1, element.transform.a)  # type: ignore
-            gtrsf.SetValue(2, 1, element.transform.b)  # type: ignore
-            gtrsf.SetValue(1, 2, element.transform.c)  # type: ignore
-            gtrsf.SetValue(2, 2, element.transform.d)  # type: ignore
-            gtrsf.SetValue(1, 4, element.transform.e)  # type: ignore
-            gtrsf.SetValue(1, 4, element.transform.f)  # type: ignore
-            return TopoDS.Wire(BRepBuilderAPI_GTransform(wire, gtrsf).Shape())
-
     if isinstance(element, (svgelements.Circle, svgelements.Ellipse)):
+        # the curve is made in the element's own coordinates
+        # so the element's transform has to be applied to it
         cx = float(element.cx)  # type: ignore
         cy = float(element.cy)  # type: ignore
         rx = float(element.rx)  # type: ignore
@@ -366,12 +337,54 @@ def wires_from_svg_element(element: ShapeElement) -> Iterator[TopoDS_Wire]:
             if rx == ry
             else ellipse_curve(rx, ry, center=center)
         )
-        yield transform_if_needed(
-            wire_from_continuous_edges((edge_from_curve(circle_or_ellpise),))
+        yield transform_wire(
+            wire_from_continuous_edges((edge_from_curve(circle_or_ellpise),)),
+            element.transform,
         )
 
     elif path := svg_element_to_path(element):
-        yield from map(transform_if_needed, wires_from_svg_path(path))
+        # `svg_element_to_path` reifies the path,
+        # which already applies the element's transform
+        yield from wires_from_svg_path(path)
+
+
+def transform_wire(wire: TopoDS_Wire, matrix: svgelements.Matrix) -> TopoDS_Wire:
+    """Apply a 2D affine SVG transform to a wire.
+
+    Similarities (translation, rotation, reflection, uniform scaling) use `gp_Trsf`
+    and keep circles as circles, other transforms use `gp_GTrsf`.
+    """
+    if matrix.is_identity():
+        return wire
+
+    a, b, c, d, e, f = (
+        float(v)
+        for v in (matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f)  # type: ignore
+    )
+    scale = hypot(a, b)
+    is_similarity = (
+        scale > 0
+        and isclose(a * c + b * d, 0, abs_tol=1e-12 * scale * scale)
+        and isclose(hypot(c, d), scale, rel_tol=1e-12)
+    )
+    if is_similarity:
+        trsf = gp_Trsf()
+        # z is scaled like x and y so that the 3D matrix is a similarity too
+        trsf.SetValues(
+            *(a, c, 0.0, e),
+            *(b, d, 0.0, f),
+            *(0.0, 0.0, scale, 0.0),
+        )
+        return TopoDS.Wire(BRepBuilderAPI_Transform(wire, trsf).Shape())
+    else:
+        gtrsf = gp_GTrsf()
+        gtrsf.SetValue(1, 1, a)
+        gtrsf.SetValue(2, 1, b)
+        gtrsf.SetValue(1, 2, c)
+        gtrsf.SetValue(2, 2, d)
+        gtrsf.SetValue(1, 4, e)
+        gtrsf.SetValue(2, 4, f)
+        return TopoDS.Wire(BRepBuilderAPI_GTransform(wire, gtrsf).Shape())
 
 
 def svg_element_to_path(element: ShapeElement):

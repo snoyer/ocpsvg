@@ -1067,6 +1067,102 @@ def test_skewed_circles_and_ellipses(element: str, svg_d: str):
     assert bounds0 == approx(bounds1, abs=1e-3)
 
 
+@pytest.mark.parametrize(
+    "transform",
+    [
+        "scale(1 -1)",
+        "rotate(90)",
+        "rotate(30) scale(-1 1)",
+        "skewX(45)",
+        "translate(3 7) skewY(20) scale(2 1)",
+    ],
+)
+def test_transformed_rect_placement(transform: str):
+    # svgelements cannot reify these transforms on a `rect`,
+    # the rect must still end up where the equivalent (reified) path does
+    svg_src = f"""
+    <svg xmlns="http://www.w3.org/2000/svg">
+        <rect x="10" y="10" width="20" height="5" transform="{transform}" fill="none"/>
+        <path d="M 10,10 H 30 V 15 H 10 Z" transform="{transform}" fill="none"/>
+    </svg>
+    """
+    buf = StringIO(svg_src)
+    imported = list(import_svg_document(buf, flip_y=False))
+    assert len(imported) == 2
+    bounds0 = bounding_box_bounds(imported[0])
+    bounds1 = bounding_box_bounds(imported[1])
+    assert bounds0 == approx(bounds1, abs=1e-6)
+
+
+@pytest.mark.parametrize(
+    "element, cx, cy, rx, ry",
+    [
+        ('circle cx="10" cy="5" r="2"', 10, 5, 2, 2),
+        ('ellipse cx="10" cy="5" rx="3" ry="1"', 10, 5, 3, 1),
+    ],
+)
+@pytest.mark.parametrize(
+    "transform",
+    [
+        "rotate(180)",
+        "scale(1 -1)",
+        "scale(2 -2)",
+        "rotate(30) scale(1 -1)",
+        "translate(3 7) skewX(30)",
+        "translate(3 7) skewY(-20) scale(2 1)",
+    ],
+)
+def test_transformed_circles_and_ellipses_placement(
+    element: str, cx: float, cy: float, rx: float, ry: float, transform: str
+):
+    svg_src = f"""
+    <svg xmlns="http://www.w3.org/2000/svg">
+        <{element} transform="{transform}" fill="none"/>
+    </svg>
+    """
+    buf = StringIO(svg_src)
+    imported = list(import_svg_document(buf, flip_y=False))
+    assert len(imported) == 1
+
+    m = svgelements.Matrix(transform)
+    center = svgelements.Point(cx, cy) * m
+    half_w = ((m.a * rx) ** 2 + (m.c * ry) ** 2) ** 0.5  # type: ignore
+    half_h = ((m.b * rx) ** 2 + (m.d * ry) ** 2) ** 0.5  # type: ignore
+    x0, y0, _, x1, y1, _ = bounding_box_bounds(imported[0])
+    assert (x0, y0, x1, y1) == approx(
+        (
+            center.x - half_w,  # type: ignore
+            center.y - half_h,  # type: ignore
+            center.x + half_w,  # type: ignore
+            center.y + half_h,  # type: ignore
+        ),
+        abs=1e-6,
+    )
+
+
+@pytest.mark.parametrize(
+    "transform",
+    ["rotate(180)", "scale(1 -1)", "scale(2 -2)", "rotate(30) scale(1 -1)"],
+)
+def test_circles_stay_circles_under_similarities(transform: str):
+    svg_src = f"""
+    <svg xmlns="http://www.w3.org/2000/svg">
+        <circle cx="10" cy="5" r="2" transform="{transform}" fill="none"/>
+    </svg>
+    """
+    buf = StringIO(svg_src)
+    imported = list(import_svg_document(buf, flip_y=False))
+    assert len(imported) == 1
+    curves = [
+        edge_to_curve(TopoDS.Edge(e)).Curve().Curve()
+        for e in topoDS_iterator(imported[0])
+    ]
+    assert len(curves) == 1
+    assert type(curves[0]) is Geom_Circle
+    scale = abs(svgelements.Matrix(transform).determinant) ** 0.5
+    assert curves[0].Radius() == approx(2 * scale)
+
+
 @dataclass
 class RoundedRect:
     w: float
