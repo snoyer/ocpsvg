@@ -8,7 +8,11 @@ from nanocct.Bnd import Bnd_Box
 from nanocct.BRep import BRep_Tool
 from nanocct.BRepAdaptor import BRepAdaptor_Curve
 from nanocct.BRepBndLib import BRepBndLib
-from nanocct.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace
+from nanocct.BRepBuilderAPI import (
+    BRepBuilderAPI_MakeEdge,
+    BRepBuilderAPI_MakeFace,
+    BRepBuilderAPI_MakeWire,
+)
 from nanocct.BRepFeat import BRepFeat
 from nanocct.BRepGProp import BRepGProp_Face
 from nanocct.BRepLib import BRepLib_FindSurface
@@ -235,13 +239,18 @@ def are_wires_coplanar(wires: Iterable[TopoDS_Wire]) -> bool:
 def wire_from_continuous_edges(
     edges: Iterable[TopoDS_Edge], *, closed: bool = False
 ) -> TopoDS_Wire:
-    """Make a single wire from known-continuous edges;
-    with no reordering nor any checking."""
-    extend = ShapeExtend_WireData(TopoDS_Wire())
-    for edge in edges:
-        extend.AddOriented(edge, 0)
+    """Make a single wire from known-continuous edges, with no reordering.
 
-    wire = extend.WireAPIMake()
+    :raises ValueError: if an edge does not connect to the ones before it
+    """
+    builder = BRepBuilderAPI_MakeWire()
+    for edge in edges:
+        builder.Add(edge)
+        # an unconnected edge is left out, and a later one can set `IsDone` again
+        if not builder.IsDone():
+            raise ValueError(f"could not add edge to wire: {builder.Error()}")
+
+    wire = builder.Wire() if builder.IsDone() else TopoDS_Wire()  # no edges at all
     return closed_wire(wire) if closed else wire
 
 
@@ -250,7 +259,8 @@ def closed_wire(wire: TopoDS_Wire) -> TopoDS_Wire:
     - if already closed return it untouched.
     - otherwise return a new wire with a closing segment appended."""
 
-    if is_wire_closed(wire):
+    if wire.IsNull() or is_wire_closed(wire):
+        # `BRep_Tool.IsClosed` crashes on a null shape
         return wire
 
     it = topoDS_iterator(wire)

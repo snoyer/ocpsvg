@@ -196,6 +196,26 @@ def test_closed_wire_empty():
     assert closed_wire(wire) == wire
 
 
+@pytest.mark.parametrize(
+    "lines",
+    [
+        [((0, 0), (10, 0)), ((10, 1), (10, 10))],
+        # a later edge that does connect used to hide the one that was left out
+        [((0, 0), (10, 0)), ((10, 1), (10, 10)), ((10, 0), (0, 10))],
+    ],
+)
+@pytest.mark.parametrize("closed", [False, True])
+def test_wire_from_disconnected_edges(lines: list[tuple[XY, XY]], closed: bool):
+    edges = [edge_from_curve(segment_curve(*as_Pnts(a, b))) for a, b in lines]
+    with raises(ValueError):
+        wire_from_continuous_edges(edges, closed=closed)
+
+
+@pytest.mark.parametrize("closed", [False, True])
+def test_wire_from_no_edges(closed: bool):
+    assert wire_from_continuous_edges([], closed=closed).IsNull()
+
+
 def test_face_from_wire_soup_planar_check():
     with raises(InvalidWiresForFace):
         list(
