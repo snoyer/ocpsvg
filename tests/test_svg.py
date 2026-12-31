@@ -1,9 +1,10 @@
 import os
 import re
+from cmath import exp
 from dataclasses import dataclass
 from io import StringIO
 from itertools import cycle
-from math import pi
+from math import pi, radians
 from tempfile import NamedTemporaryFile
 from typing import Any, Counter, Sequence, Union
 
@@ -1195,6 +1196,33 @@ def test_arc_ends_meet_neighbours(svg_d: str):
 def test_arc_with_almost_coincident_ends(svg_d: str, length: float):
     (edge,) = edges_from_svg_path(svg_d)
     assert edge_length(edge) == approx(length, abs=1e-5)
+
+
+@pytest.mark.parametrize(
+    "transform", ["scale(2 1)", "skewX(20)", "matrix(1 0.3 -0.2 -1 4 5)"]
+)
+@pytest.mark.parametrize("rotation", [0, 30])
+def test_transformed_arc(transform: str, rotation: float):
+    matrix = svgelements.Matrix(transform)
+    original = svgelements.Path(f"M 10 10 A 30 10 {rotation} 0 1 50 30")
+    path = original * matrix
+    path.reify()
+    (edge,) = edges_from_svg_path(path)
+
+    curve = edge_to_curve(edge)
+    t0, t1 = curve.FirstParameter(), curve.LastParameter()
+    arc = original[1]
+    for t, position in ((t0, 0.0), (t1, 1.0)):
+        expected = matrix.transform_point(arc.point(position))
+        assert (curve.Value(t).X(), curve.Value(t).Y()) == approx(tuple(expected))
+    # every point of the edge is on the transformed ellipse
+    inverse = ~matrix
+    for i in range(9):
+        point = curve.Value(t0 + (t1 - t0) * i / 8)
+        x, y = inverse.transform_point([point.X(), point.Y()])
+        local = complex(x - arc.center.x, y - arc.center.y)
+        local *= exp(-1j * radians(rotation))
+        assert (local.real / arc.rx) ** 2 + (local.imag / arc.ry) ** 2 == approx(1)
 
 
 def nested_squares_path(count: int, x: float = 0, y: float = 0):
