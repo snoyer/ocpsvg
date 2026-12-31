@@ -1,8 +1,9 @@
 import logging
 import pathlib
 import warnings
+from cmath import rect
 from itertools import chain
-from math import degrees, pi
+from math import atan2, copysign, degrees, pi, tau
 from typing import (
     Any,
     Callable,
@@ -71,6 +72,10 @@ flip_y.SetMirror(gp_Ax1(gp_Pnt(), gp_Dir(1, 0, 0)))
 
 
 logger = logging.getLogger(__name__)
+
+
+# OCCT's `Precision::Confusion()`, the default tolerance of a vertex
+_VERTEX_TOLERANCE = 1e-7
 
 SvgPathCommand = Union[
     tuple[Literal["M"], float, float],
@@ -407,6 +412,25 @@ def edges_from_svg_path(path: SvgPathLike) -> Iterator[TopoDS_Edge]:
         yield from edges
 
 
+def _arc_angles(arc: svgelements.Arc) -> tuple[float, float]:
+    """Start angle and sweep of an arc as ellipse parameters, in radians.
+
+    Derived from the end points: `arc.sweep` comes out of an `acos`, which loses half
+    of the float precision near 0 and 180 degrees, so that the edge ends too far from
+    the segment's end to be joined to the next one."""
+    rotation = arc.get_rotation()
+
+    def angle(point: svgelements.Point) -> float:
+        offset = complex(point.x - arc.center.x, point.y - arc.center.y)  # type: ignore
+        local = offset * rect(1, -rotation)
+        return atan2(local.imag * arc.rx, local.real * arc.ry)
+
+    start = angle(arc.start)
+    # only trust `arc.sweep` for its direction, which even a 0.0 or -0.0 still has
+    direction = copysign(1, arc.sweep)
+    return start, direction * ((direction * (angle(arc.end) - start)) % tau)
+
+
 def continuous_edges_from_svg_path(
     path: SvgPathLike,
 ) -> Iterator[tuple[Iterable[TopoDS_Edge], bool]]:
@@ -446,8 +470,13 @@ def continuous_edges_from_svg_path(
                 if segment.start != segment.end:
                     return segment_curve(p(segment.start), p(segment.end))
                 return None
-            start_angle = segment.theta
-            end_angle = segment.theta + segment.delta
+            start, sweep = _arc_angles(segment)
+            length = abs(sweep) * max(segment.rx, segment.ry)
+            if abs(sweep) < 1e-8 or length < 2 * _VERTEX_TOLERANCE:
+                # as good as straight, and too short for OCCT to trim as an arc:
+                # it would take equal end parameters for the whole ellipse
+                return segment_curve(p(segment.start), p(segment.end))
+            start_angle, end_angle = degrees(start), degrees(start + sweep)
             return ellipse_curve(
                 segment.radius.real,  # type: ignore
                 segment.radius.imag,  # type: ignore

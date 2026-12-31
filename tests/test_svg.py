@@ -54,7 +54,14 @@ from ocpsvg.svg import (
     svg_element_to_path,
 )
 
-from .ocp import bbox_center, face_area, face_normal, is_valid, wire_via_BRepBuilderAPI
+from .ocp import (
+    bbox_center,
+    edge_length,
+    face_area,
+    face_normal,
+    is_valid,
+    wire_via_BRepBuilderAPI,
+)
 from .test_ocp import XY, Pnt, as_Pnt, as_Pnts, as_tuple, polygon_face
 
 
@@ -1148,6 +1155,46 @@ def test_invalid_segment_logging():
         str(_SegmentInPath(path[2], path))
         == "`M 7,-8 L 9,-10` segment in path `M 1,-2 C 3,-4 5,-6 7,-8 L 9,-10 Z`"
     )
+
+
+@pytest.mark.parametrize(
+    "svg_d",
+    [
+        # an ordinary circle, written as two arcs with one decimal
+        "M 107.6 100 a 30.3 30.3 0 1 0 60.6 0 a 30.3 30.3 0 1 0 -60.6 0 Z",
+        # radii too small for the chord, scaled up to two half ellipses
+        "M 964 600 A 249 96 8 0 1 193 600 A 108 108 67 0 1 964 600 Z",
+        # the lines after the arc used to be left out of the wire
+        "M 964 600 A 249 96 8 0 1 193 600 L 100 400 L 500 200 L 964 600 Z",
+        # nearly straight arc
+        "M 0 0 A 5000 5000 0 0 1 100 7 L 50 50 Z",
+        # ends almost touching: almost nothing, or almost the whole circle
+        "M 0 0 A 100 100 0 0 1 5e-8 0 L 200 0 L 200 200 L 0 200 Z",
+        "M 10 0 A 5 5 0 1 1 9.999999 0 Z",
+    ],
+)
+def test_arc_ends_meet_neighbours(svg_d: str):
+    edges = list(edges_from_svg_path(svg_d))
+    wires = list(wires_from_svg_path(svg_d))
+    assert len(wires) == 1
+    assert len(list(topoDS_iterator(wires[0]))) >= len(edges)
+    assert is_wire_closed(wires[0])
+    faces = list(faces_from_svg_path(svg_d))
+    assert len(faces) == 1
+    assert is_valid(faces[0])
+
+
+@pytest.mark.parametrize(
+    "svg_d, length",
+    [
+        ("M 0 0 A 100 100 0 0 1 1e-7 0", 0),
+        ("M 0 0 A 100 100 0 1 1 1e-7 0", 200 * pi),
+        ("M 0 0 A 100 100 0 1 0 1e-7 0", 200 * pi),
+    ],
+)
+def test_arc_with_almost_coincident_ends(svg_d: str, length: float):
+    (edge,) = edges_from_svg_path(svg_d)
+    assert edge_length(edge) == approx(length, abs=1e-5)
 
 
 def nested_squares_path(count: int, x: float = 0, y: float = 0):
