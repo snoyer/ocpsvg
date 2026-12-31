@@ -440,6 +440,12 @@ def continuous_edges_from_svg_path(
                 p(segment.end),  # type: ignore
             )
         elif isinstance(segment, svgelements.Arc):
+            if not (segment.rx or segment.ry):
+                # svgelements reports both radii as 0 for a zero radius, which SVG
+                # draws as a straight line, and for start == end, which SVG omits.
+                if segment.start != segment.end:
+                    return segment_curve(p(segment.start), p(segment.end))
+                return None
             start_angle = segment.theta
             end_angle = segment.theta + segment.delta
             return ellipse_curve(

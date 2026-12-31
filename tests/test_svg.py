@@ -485,6 +485,34 @@ def test_empty_segments(svg_d: str):
     assert isinstance(res[0], TopoDS_Wire)
 
 
+@pytest.mark.parametrize(
+    "svg_d, equivalent_d",
+    [
+        # a zero radius is a straight line to the endpoint
+        ("M 0,0 A 0,4 0 0 1 20,0 v 20 h -20 z", "M 0,0 L 20,0 v 20 h -20 z"),
+        ("M 0,0 A 4,0 30 0 1 20,0 v 20 h -20 z", "M 0,0 L 20,0 v 20 h -20 z"),
+        ("M 0,0 a 0,0 0 0 1 20,0 v 20 h -20 z", "M 0,0 L 20,0 v 20 h -20 z"),
+        ("M 0,0 A 0,0 0 0 1 20,0", "M 0,0 L 20,0"),
+        # an arc ending where it starts is omitted
+        ("M 0,0 A 4,4 0 0 1 0,0 h 20 v 20 h -20 z", "M 0,0 h 20 v 20 h -20 z"),
+        ("M 0,0 A 4,4 0 0 1 0,0", "M 0,0"),
+        # a rounded rectangle with corner radius 0: each corner arc is empty
+        (
+            "M 0,0 H 20 A 0,0 0 0 1 20,0 V 10 A 0,0 0 0 1 20,10 H 0 Z",
+            "M 0,0 H 20 V 10 H 0 Z",
+        ),
+    ],
+)
+def test_degenerate_arcs(svg_d: str, equivalent_d: str):
+    def to_svg(d: str):
+        return [
+            format_svg_path(wire_to_svg_path(wire, tolerance=1e-6))
+            for wire in wires_from_svg_path(d)
+        ]
+
+    assert to_svg(svg_d) == to_svg(equivalent_d)
+
+
 def test_empty_paths():
     assert not list(edges_from_svg_path(""))
     assert not list(wires_from_svg_path(""))
