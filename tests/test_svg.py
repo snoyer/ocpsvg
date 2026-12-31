@@ -1,9 +1,10 @@
 import os
 import re
+from cmath import exp
 from dataclasses import dataclass
 from io import StringIO
 from itertools import cycle
-from math import pi
+from math import pi, radians
 from tempfile import NamedTemporaryFile
 from typing import Any, Counter, Sequence, Union
 
@@ -54,7 +55,14 @@ from ocpsvg.svg import (
     svg_element_to_path,
 )
 
-from .ocp import bbox_center, face_area, face_normal, is_valid, wire_via_BRepBuilderAPI
+from .ocp import (
+    bbox_center,
+    edge_length,
+    face_area,
+    face_normal,
+    is_valid,
+    wire_via_BRepBuilderAPI,
+)
 from .test_ocp import XY, Pnt, as_Pnt, as_Pnts, as_tuple, polygon_face
 
 
@@ -483,6 +491,34 @@ def test_empty_segments(svg_d: str):
     res = list(wires_from_svg_path(svg_d))
     assert len(res) == 1
     assert isinstance(res[0], TopoDS_Wire)
+
+
+@pytest.mark.parametrize(
+    "svg_d, equivalent_d",
+    [
+        # a zero radius is a straight line to the endpoint
+        ("M 0,0 A 0,4 0 0 1 20,0 v 20 h -20 z", "M 0,0 L 20,0 v 20 h -20 z"),
+        ("M 0,0 A 4,0 30 0 1 20,0 v 20 h -20 z", "M 0,0 L 20,0 v 20 h -20 z"),
+        ("M 0,0 a 0,0 0 0 1 20,0 v 20 h -20 z", "M 0,0 L 20,0 v 20 h -20 z"),
+        ("M 0,0 A 0,0 0 0 1 20,0", "M 0,0 L 20,0"),
+        # an arc ending where it starts is omitted
+        ("M 0,0 A 4,4 0 0 1 0,0 h 20 v 20 h -20 z", "M 0,0 h 20 v 20 h -20 z"),
+        ("M 0,0 A 4,4 0 0 1 0,0", "M 0,0"),
+        # a rounded rectangle with corner radius 0: each corner arc is empty
+        (
+            "M 0,0 H 20 A 0,0 0 0 1 20,0 V 10 A 0,0 0 0 1 20,10 H 0 Z",
+            "M 0,0 H 20 V 10 H 0 Z",
+        ),
+    ],
+)
+def test_degenerate_arcs(svg_d: str, equivalent_d: str):
+    def to_svg(d: str):
+        return [
+            format_svg_path(wire_to_svg_path(wire, tolerance=1e-6))
+            for wire in wires_from_svg_path(d)
+        ]
+
+    assert to_svg(svg_d) == to_svg(equivalent_d)
 
 
 def test_empty_paths():
@@ -1120,6 +1156,73 @@ def test_invalid_segment_logging():
         str(_SegmentInPath(path[2], path))
         == "`M 7,-8 L 9,-10` segment in path `M 1,-2 C 3,-4 5,-6 7,-8 L 9,-10 Z`"
     )
+
+
+@pytest.mark.parametrize(
+    "svg_d",
+    [
+        # an ordinary circle, written as two arcs with one decimal
+        "M 107.6 100 a 30.3 30.3 0 1 0 60.6 0 a 30.3 30.3 0 1 0 -60.6 0 Z",
+        # radii too small for the chord, scaled up to two half ellipses
+        "M 964 600 A 249 96 8 0 1 193 600 A 108 108 67 0 1 964 600 Z",
+        # the lines after the arc used to be left out of the wire
+        "M 964 600 A 249 96 8 0 1 193 600 L 100 400 L 500 200 L 964 600 Z",
+        # nearly straight arc
+        "M 0 0 A 5000 5000 0 0 1 100 7 L 50 50 Z",
+        # ends almost touching: almost nothing, or almost the whole circle
+        "M 0 0 A 100 100 0 0 1 5e-8 0 L 200 0 L 200 200 L 0 200 Z",
+        "M 10 0 A 5 5 0 1 1 9.999999 0 Z",
+    ],
+)
+def test_arc_ends_meet_neighbours(svg_d: str):
+    edges = list(edges_from_svg_path(svg_d))
+    wires = list(wires_from_svg_path(svg_d))
+    assert len(wires) == 1
+    assert len(list(topoDS_iterator(wires[0]))) >= len(edges)
+    assert is_wire_closed(wires[0])
+    faces = list(faces_from_svg_path(svg_d))
+    assert len(faces) == 1
+    assert is_valid(faces[0])
+
+
+@pytest.mark.parametrize(
+    "svg_d, length",
+    [
+        ("M 0 0 A 100 100 0 0 1 1e-7 0", 0),
+        ("M 0 0 A 100 100 0 1 1 1e-7 0", 200 * pi),
+        ("M 0 0 A 100 100 0 1 0 1e-7 0", 200 * pi),
+    ],
+)
+def test_arc_with_almost_coincident_ends(svg_d: str, length: float):
+    (edge,) = edges_from_svg_path(svg_d)
+    assert edge_length(edge) == approx(length, abs=1e-5)
+
+
+@pytest.mark.parametrize(
+    "transform", ["scale(2 1)", "skewX(20)", "matrix(1 0.3 -0.2 -1 4 5)"]
+)
+@pytest.mark.parametrize("rotation", [0, 30])
+def test_transformed_arc(transform: str, rotation: float):
+    matrix = svgelements.Matrix(transform)
+    original = svgelements.Path(f"M 10 10 A 30 10 {rotation} 0 1 50 30")
+    path = original * matrix
+    path.reify()
+    (edge,) = edges_from_svg_path(path)
+
+    curve = edge_to_curve(edge)
+    t0, t1 = curve.FirstParameter(), curve.LastParameter()
+    arc = original[1]
+    for t, position in ((t0, 0.0), (t1, 1.0)):
+        expected = matrix.transform_point(arc.point(position))
+        assert (curve.Value(t).X(), curve.Value(t).Y()) == approx(tuple(expected))
+    # every point of the edge is on the transformed ellipse
+    inverse = ~matrix
+    for i in range(9):
+        point = curve.Value(t0 + (t1 - t0) * i / 8)
+        x, y = inverse.transform_point([point.X(), point.Y()])
+        local = complex(x - arc.center.x, y - arc.center.y)
+        local *= exp(-1j * radians(rotation))
+        assert (local.real / arc.rx) ** 2 + (local.imag / arc.ry) ** 2 == approx(1)
 
 
 def nested_squares_path(count: int, x: float = 0, y: float = 0):

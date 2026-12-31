@@ -1,8 +1,9 @@
 import logging
 import pathlib
 import warnings
+from cmath import phase, rect
 from itertools import chain
-from math import degrees, pi
+from math import atan2, copysign, cos, degrees, pi, sin, tau
 from typing import (
     Any,
     Callable,
@@ -71,6 +72,10 @@ flip_y.SetMirror(gp_Ax1(gp_Pnt(), gp_Dir(1, 0, 0)))
 
 
 logger = logging.getLogger(__name__)
+
+
+# OCCT's `Precision::Confusion()`, the default tolerance of a vertex
+_VERTEX_TOLERANCE = 1e-7
 
 SvgPathCommand = Union[
     tuple[Literal["M"], float, float],
@@ -407,6 +412,40 @@ def edges_from_svg_path(path: SvgPathLike) -> Iterator[TopoDS_Edge]:
         yield from edges
 
 
+def _arc_axes(arc: svgelements.Arc) -> tuple[float, float, float]:
+    """Radii and rotation (in radians) of an arc's ellipse.
+
+    After a skew or a non-uniform scale `arc.prx` and `arc.pry` are no longer on the
+    axes of the ellipse, only at the ends of two conjugate half-diameters."""
+    u = complex(arc.prx.x - arc.center.x, arc.prx.y - arc.center.y)  # type: ignore
+    v = complex(arc.pry.x - arc.center.x, arc.pry.y - arc.center.y)  # type: ignore
+    dot = (u * v.conjugate()).real
+    if abs(dot) > 1e-12 * abs(u) * abs(v):
+        t = atan2(2 * dot, abs(u) ** 2 - abs(v) ** 2) / 2
+        u, v = u * cos(t) + v * sin(t), v * cos(t) - u * sin(t)
+    return abs(u), abs(v), phase(u)
+
+
+def _arc_angles(
+    arc: svgelements.Arc, rx: float, ry: float, rotation: float
+) -> tuple[float, float]:
+    """Start angle and sweep of an arc as ellipse parameters, in radians.
+
+    Derived from the end points: `arc.sweep` comes out of an `acos`, which loses half
+    of the float precision near 0 and 180 degrees, so that the edge ends too far from
+    the segment's end to be joined to the next one."""
+
+    def angle(point: svgelements.Point) -> float:
+        offset = complex(point.x - arc.center.x, point.y - arc.center.y)  # type: ignore
+        local = offset * rect(1, -rotation)
+        return atan2(local.imag * rx, local.real * ry)
+
+    start = angle(arc.start)
+    # only trust `arc.sweep` for its direction, which even a 0.0 or -0.0 still has
+    direction = copysign(1, arc.sweep)
+    return start, direction * ((direction * (angle(arc.end) - start)) % tau)
+
+
 def continuous_edges_from_svg_path(
     path: SvgPathLike,
 ) -> Iterator[tuple[Iterable[TopoDS_Edge], bool]]:
@@ -440,16 +479,28 @@ def continuous_edges_from_svg_path(
                 p(segment.end),  # type: ignore
             )
         elif isinstance(segment, svgelements.Arc):
-            start_angle = segment.theta
-            end_angle = segment.theta + segment.delta
+            if not (segment.rx or segment.ry):
+                # svgelements reports both radii as 0 for a zero radius, which SVG
+                # draws as a straight line, and for start == end, which SVG omits.
+                if segment.start != segment.end:
+                    return segment_curve(p(segment.start), p(segment.end))
+                return None
+            rx, ry, rotation = _arc_axes(segment)
+            start, sweep = _arc_angles(segment, rx, ry, rotation)
+            length = abs(sweep) * max(rx, ry)
+            if abs(sweep) < 1e-8 or length < 2 * _VERTEX_TOLERANCE:
+                # as good as straight, and too short for OCCT to trim as an arc:
+                # it would take equal end parameters for the whole ellipse
+                return segment_curve(p(segment.start), p(segment.end))
+            start_angle, end_angle = degrees(start), degrees(start + sweep)
             return ellipse_curve(
-                segment.radius.real,  # type: ignore
-                segment.radius.imag,  # type: ignore
+                rx,
+                ry,
                 start_angle=min(start_angle, end_angle),
                 end_angle=max(end_angle, start_angle),
                 clockwise=end_angle > start_angle,
                 center=p(segment.center),  # type: ignore
-                rotation=degrees(segment.get_rotation()),
+                rotation=degrees(rotation),
             )
         elif isinstance(segment, svgelements.Close):
             if segment.start != segment.end:

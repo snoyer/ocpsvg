@@ -17,6 +17,12 @@ def face_area(face: TopoDS_Face):
     return properties.Mass()
 
 
+def edge_length(edge: TopoDS_Edge):
+    properties = GProp_GProps()
+    BRepGProp.LinearProperties_s(edge, properties)
+    return properties.Mass()
+
+
 def face_normal(face: TopoDS_Face) -> gp_Vec:
     u0, u1, v0, v1 = BRepTools.UVBounds_s(face)
     return face_normal_at_uv(face, (u0 + u1) / 2, (v0 + v1) / 2)
